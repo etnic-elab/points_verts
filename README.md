@@ -177,14 +177,16 @@ whole iOS release from a browser, no Mac needed:
 
 1. Bump `version:` in `pubspec.yaml` and add the "What's New" text in
    `release_notes/<version>/fr-FR.txt` (see [release_notes](release_notes/README.md)).
-2. Merge to master, then Actions → Release iOS → Run workflow.
+2. Merge to master, then Actions → Release iOS → Run workflow with
+   **TestFlight only**: runs the tests, builds with `tool/release.sh ios`
+   (signed with an App Store Connect API key) and uploads the build.
+3. Test that build on an iPhone with the TestFlight app.
+4. Run the workflow again with **Submit tested build**: creates the App Store
+   version with the release notes, attaches the tested build, submits it for
+   review (released automatically once approved) and tags `v<version>`.
 
-It runs the tests, builds with `tool/release.sh ios` signed with an App Store
-Connect API key, uploads the build, creates the App Store version with the
-release notes, submits it for review (released automatically once approved)
-and tags `v<version>`. Untick "Submit for App Store review" to stop after
-preparing the version. The secrets it needs are listed at the top of the
-workflow file.
+**Full (TestFlight + submit)** does steps 2 and 4 in one run. The secrets it
+needs are listed at the top of the workflow file.
 
 `tool/release.sh ios` signs with the same API key locally when `ASC_KEY_PATH`,
 `ASC_KEY_ID` and `ASC_ISSUER_ID` are set, instead of the Apple ID in Xcode.
