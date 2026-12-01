@@ -1,0 +1,186 @@
+name: Release iOS
+
+# Releases the version in pubspec.yaml. Run it from the Actions tab ("Run
+# workflow") on the branch to release, usually in two steps:
+#
+#   1. "TestFlight only": tests, builds, signs and uploads the build. Test it
+#      on an iPhone with the TestFlight app.
+#   2. "Submit tested build": creates the App Store version with
+#      release_notes/<version>/fr-FR.txt as "What's New", attaches the build
+#      uploaded in step 1, submits it for review and tags v<version>.
+#
+# "Full" does both in one run.
+#
+# Repository secrets:
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   App Store Connect API key, Admin role (cloud signing needs it)
+#   ASSETS_DEPLOY_KEY                       read-only deploy key of points_verts_assets
+#   IOS_DOTENV_B64                          base64 of .env
+#   IOS_GOOGLE_MAPS_PLIST_B64               base64 of ios/Runner/GoogleMaps.plist
+#   IOS_GOOGLE_SERVICE_INFO_PLIST_B64       base64 of ios/Runner/GoogleService-Info.plist
+#   IOS_FIREBASE_APP_ID_JSON_B64            base64 of ios/firebase_app_id_file.json
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to do"
+        type: choice
+        default: "TestFlight only"
+        options:
+          - "TestFlight only"
+          - "Submit tested build"
+          - "Full (TestFlight + submit)"
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+permissions:
+  contents: write # to push the v<version> tag
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: points_verts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: points_verts
+
+      - name: Read version and release notes
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$MODE" in
+            "TestFlight only") build_it=true;  submit_it=false ;;
+            "Submit tested build") build_it=false; submit_it=true ;;
+            *) build_it=true;  submit_it=true ;;
+          esac
+          full=$(sed -n 's/^version: *//p' pubspec.yaml)
+          name=${full%%+*}
+          build=${full##*+}
+          notes="$PWD/release_notes/$name/fr-FR.txt"
+          if [ ! -s "$notes" ]; then
+            if [ "$submit_it" = true ]; then
+              echo "::error::Missing release notes: release_notes/$name/fr-FR.txt"
+              exit 1
+            fi
+            echo "::warning::release_notes/$name/fr-FR.txt is missing; add it before submitting."
+          else
+            cat "$notes"
+          fi
+          echo "$MODE: $name ($build)"
+          {
+            echo "VERSION_NAME=$name"
+            echo "BUILD_NUMBER=$build"
+            echo "NOTES_PATH=$notes"
+            echo "BUILD_IT=$build_it"
+            echo "SUBMIT_IT=$submit_it"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        if: env.BUILD_IT == 'true'
+        with:
+          repository: etnic-elab/points_verts_assets
+          path: points_verts_assets
+          ssh-key: ${{ secrets.ASSETS_DEPLOY_KEY }}
+
+      - name: Install API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Install app secrets
+        if: env.BUILD_IT == 'true'
+        env:
+          IOS_DOTENV_B64: ${{ secrets.IOS_DOTENV_B64 }}
+          IOS_GOOGLE_MAPS_PLIST_B64: ${{ secrets.IOS_GOOGLE_MAPS_PLIST_B64 }}
+          IOS_GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.IOS_GOOGLE_SERVICE_INFO_PLIST_B64 }}
+          IOS_FIREBASE_APP_ID_JSON_B64: ${{ secrets.IOS_FIREBASE_APP_ID_JSON_B64 }}
+        run: |
+          echo "$IOS_DOTENV_B64" | base64 --decode > .env
+          echo "$IOS_GOOGLE_MAPS_PLIST_B64" | base64 --decode > ios/Runner/GoogleMaps.plist
+          echo "$IOS_GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+          echo "$IOS_FIREBASE_APP_ID_JSON_B64" | base64 --decode > ios/firebase_app_id_file.json
+          # Offline fallback for the walk list (too big for a secret).
+          cp ../points_verts_assets/assets/walk_data.json assets/walk_data.json
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        if: env.BUILD_IT == 'true'
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        if: env.BUILD_IT == 'true'
+        with:
+          flutter-version: "3.47.x"
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-node@v4
+        if: env.BUILD_IT == 'true'
+        with:
+          node-version: 22
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: points_verts/ios
+
+      - name: Test
+        if: env.BUILD_IT == 'true'
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build and sign
+        if: env.BUILD_IT == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: tool/release.sh ios
+
+      - uses: actions/upload-artifact@v4
+        if: env.BUILD_IT == 'true'
+        with:
+          name: ios-${{ env.VERSION_NAME }}-${{ env.BUILD_NUMBER }}
+          path: |
+            points_verts/build/ios/ipa/*.ipa
+            points_verts/build/ios/archive/Runner.xcarchive/dSYMs
+          retention-days: 90
+
+      - name: Upload to TestFlight
+        if: env.BUILD_IT == 'true'
+        working-directory: points_verts/ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bundle exec fastlane testflight_upload
+
+      - name: Create version and submit for review
+        if: env.SUBMIT_IT == 'true'
+        working-directory: points_verts/ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: >
+          bundle exec fastlane submit
+          version:"$VERSION_NAME" build:"$BUILD_NUMBER" notes:"$NOTES_PATH"
+
+      - name: Tag release
+        if: env.SUBMIT_IT == 'true'
+        run: |
+          tag="v$VERSION_NAME"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists"
+          else
+            git tag "$tag"
+            git push origin "$tag"
+          fi

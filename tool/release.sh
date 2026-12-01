@@ -97,6 +97,31 @@ if [ -n "$changed_by_run" ]; then
   echo "$changed_by_run" >&2
 fi
 
+if [ "$PLATFORM" = "ios" ] && [ -n "${ASC_KEY_PATH:-}" ]; then
+  # Sign with an App Store Connect API key instead of the Apple ID signed in
+  # to Xcode (used by the Release iOS workflow). Needs ASC_KEY_PATH (.p8),
+  # ASC_KEY_ID and ASC_ISSUER_ID; signing certificates are cloud managed.
+  : "${ASC_KEY_ID:?ASC_KEY_ID must be set with ASC_KEY_PATH}"
+  : "${ASC_ISSUER_ID:?ASC_ISSUER_ID must be set with ASC_KEY_PATH}"
+  AUTH=(-allowProvisioningUpdates
+    -authenticationKeyPath "$ASC_KEY_PATH"
+    -authenticationKeyID "$ASC_KEY_ID"
+    -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+
+  step "Building with App Store Connect API key $ASC_KEY_ID"
+  flutter build ios --release --config-only "$@"
+  rm -rf build/ios/archive/Runner.xcarchive build/ios/ipa
+  xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+    -configuration Release -destination 'generic/platform=iOS' \
+    -archivePath build/ios/archive/Runner.xcarchive archive "${AUTH[@]}"
+  xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
+    -exportOptionsPlist ios/ExportOptions.plist -exportPath build/ios/ipa "${AUTH[@]}"
+
+  echo
+  echo "IPA: build/ios/ipa - upload it with Transporter or 'fastlane release' (ios/fastlane/Fastfile)."
+  exit 0
+fi
+
 step "Building: ${BUILD[*]}"
 "${BUILD[@]}"
 

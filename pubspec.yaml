@@ -73,6 +73,12 @@ dev_dependencies:
 # following page: https://dart.dev/tools/pub/pubspec
 # The following section is specific to Flutter.
 flutter:
+  config:
+    # Stay on CocoaPods for iOS. background_fetch 1.7.0's Swift package
+    # declares iOS 13 but depends on TSBackgroundFetch 4.1 (iOS 15+), which
+    # breaks SPM builds; the Podfile's iOS 15 platform avoids that.
+    enable-swift-package-manager: false
+
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

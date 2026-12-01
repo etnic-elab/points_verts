@@ -1,0 +1,60 @@
+# Used by .github/workflows/release-ios.yml. Needs ASC_KEY_ID, ASC_ISSUER_ID
+# and ASC_KEY_PATH (an App Store Connect API key with the Admin role: Apple only lets
+# Admin keys use cloud-managed distribution certificates for signing).
+#
+#   bundle exec fastlane testflight_upload                  # upload build/ios/ipa/*.ipa
+#   bundle exec fastlane submit version:1.8.1 build:67 notes:/abs/path/fr-FR.txt
+#   bundle exec fastlane release version:1.8.1 build:67 notes:/abs/path/fr-FR.txt
+
+default_platform(:ios)
+
+APP_IDENTIFIER = "dev.alpagaga.pointsverts"
+
+def asc_api_key
+  app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_filepath: ENV.fetch("ASC_KEY_PATH")
+  )
+end
+
+platform :ios do
+  desc "Upload the IPA from tool/release.sh to App Store Connect / TestFlight and wait until it is processed"
+  lane :testflight_upload do
+    ipa = Dir[File.expand_path("../../build/ios/ipa/*.ipa", __dir__)].first
+    UI.user_error!("No IPA in build/ios/ipa - run tool/release.sh ios first") unless ipa
+
+    upload_to_testflight(
+      api_key: asc_api_key,
+      ipa: ipa,
+      skip_submission: true,
+      skip_waiting_for_build_processing: false
+    )
+  end
+
+  desc "Create the App Store version with its release notes, attach an already uploaded build and submit it for review"
+  lane :submit do |options|
+    # Creates the version if needed, sets "What's New", attaches the build and
+    # submits it. Released automatically once approved, like previous versions.
+    upload_to_app_store(
+      api_key: asc_api_key,
+      app_identifier: APP_IDENTIFIER,
+      app_version: options.fetch(:version).to_s,
+      build_number: options.fetch(:build).to_s,
+      skip_binary_upload: true,
+      skip_screenshots: true,
+      release_notes: { "fr-FR" => File.read(options.fetch(:notes)).strip },
+      submit_for_review: true,
+      automatic_release: true,
+      force: true,
+      run_precheck_before_submit: false,
+      submission_information: { add_id_info_uses_idfa: false }
+    )
+  end
+
+  desc "testflight_upload, then submit"
+  lane :release do |options|
+    testflight_upload
+    submit(options)
+  end
+end
