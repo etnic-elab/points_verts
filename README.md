@@ -170,6 +170,25 @@ or the Mac you archive from) still has whatever was left on disk. Version 1.7.1
 shipped the old white, non-adapting icon this way. The `Verify App Icons` build
 phase fails non-debug iOS builds when icons are missing.
 
+### Releasing on the App Store (GitHub Actions)
+
+The **Release iOS** workflow (`.github/workflows/release-ios.yml`) does the
+whole iOS release from a browser, no Mac needed:
+
+1. Bump `version:` in `pubspec.yaml` and add the "What's New" text in
+   `release_notes/<version>/fr-FR.txt` (see [release_notes](release_notes/README.md)).
+2. Merge to master, then Actions → Release iOS → Run workflow.
+
+It runs the tests, builds with `tool/release.sh ios` signed with an App Store
+Connect API key, uploads the build, creates the App Store version with the
+release notes, submits it for review (released automatically once approved)
+and tags `v<version>`. Untick "Submit for App Store review" to stop after
+preparing the version. The secrets it needs are listed at the top of the
+workflow file.
+
+`tool/release.sh ios` signs with the same API key locally when `ASC_KEY_PATH`,
+`ASC_KEY_ID` and `ASC_ISSUER_ID` are set, instead of the Apple ID in Xcode.
+
 ### Changing the logo
 
 The single source is `assets/brand/app_icon.svg` in points_verts_assets (the

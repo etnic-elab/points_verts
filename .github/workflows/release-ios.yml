@@ -1,0 +1,136 @@
+name: Release iOS
+
+# Builds the version in pubspec.yaml, uploads it to App Store Connect, creates
+# the App Store version with release_notes/<version>/fr-FR.txt as "What's New"
+# and submits it for review. Run it from the Actions tab ("Run workflow") on
+# the branch to release.
+#
+# Repository secrets:
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   App Store Connect API key (App Manager)
+#   ASSETS_DEPLOY_KEY                       read-only deploy key of points_verts_assets
+#   IOS_DOTENV_B64                          base64 of .env
+#   IOS_GOOGLE_MAPS_PLIST_B64               base64 of ios/Runner/GoogleMaps.plist
+#   IOS_GOOGLE_SERVICE_INFO_PLIST_B64       base64 of ios/Runner/GoogleService-Info.plist
+#   IOS_FIREBASE_APP_ID_JSON_B64            base64 of ios/firebase_app_id_file.json
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit_for_review:
+        description: "Submit for App Store review (off: only upload and prepare the version)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+permissions:
+  contents: write # to push the v<version> tag
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: points_verts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: points_verts
+
+      - uses: actions/checkout@v4
+        with:
+          repository: etnic-elab/points_verts_assets
+          path: points_verts_assets
+          ssh-key: ${{ secrets.ASSETS_DEPLOY_KEY }}
+
+      - name: Read version and release notes
+        run: |
+          full=$(sed -n 's/^version: *//p' pubspec.yaml)
+          name=${full%%+*}
+          build=${full##*+}
+          notes="$PWD/release_notes/$name/fr-FR.txt"
+          if [ ! -s "$notes" ]; then
+            echo "::error::Missing release notes: release_notes/$name/fr-FR.txt"
+            exit 1
+          fi
+          echo "Releasing $name ($build)"; cat "$notes"
+          {
+            echo "VERSION_NAME=$name"
+            echo "BUILD_NUMBER=$build"
+            echo "NOTES_PATH=$notes"
+          } >> "$GITHUB_ENV"
+
+      - name: Install secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          IOS_DOTENV_B64: ${{ secrets.IOS_DOTENV_B64 }}
+          IOS_GOOGLE_MAPS_PLIST_B64: ${{ secrets.IOS_GOOGLE_MAPS_PLIST_B64 }}
+          IOS_GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.IOS_GOOGLE_SERVICE_INFO_PLIST_B64 }}
+          IOS_FIREBASE_APP_ID_JSON_B64: ${{ secrets.IOS_FIREBASE_APP_ID_JSON_B64 }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+          echo "$IOS_DOTENV_B64" | base64 --decode > .env
+          echo "$IOS_GOOGLE_MAPS_PLIST_B64" | base64 --decode > ios/Runner/GoogleMaps.plist
+          echo "$IOS_GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+          echo "$IOS_FIREBASE_APP_ID_JSON_B64" | base64 --decode > ios/firebase_app_id_file.json
+          # Offline fallback for the walk list (too big for a secret).
+          cp ../points_verts_assets/assets/walk_data.json assets/walk_data.json
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.x"
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: points_verts/ios
+
+      - name: Test
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build and sign
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: tool/release.sh ios
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-${{ env.VERSION_NAME }}-${{ env.BUILD_NUMBER }}
+          path: |
+            points_verts/build/ios/ipa/*.ipa
+            points_verts/build/ios/archive/Runner.xcarchive/dSYMs
+          retention-days: 90
+
+      - name: Upload, create version and submit
+        working-directory: points_verts/ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: >
+          bundle exec fastlane release
+          version:"$VERSION_NAME" build:"$BUILD_NUMBER"
+          notes:"$NOTES_PATH" submit:${{ inputs.submit_for_review }}
+
+      - name: Tag release
+        run: |
+          git tag "v$VERSION_NAME"
+          git push origin "v$VERSION_NAME"

@@ -1,0 +1,51 @@
+# Used by .github/workflows/release-ios.yml. Needs ASC_KEY_ID, ASC_ISSUER_ID
+# and ASC_KEY_PATH (an App Store Connect API key, App Manager role or above).
+#
+#   bundle exec fastlane release version:1.8.1 build:67 notes:/abs/path/fr-FR.txt [submit:false]
+
+default_platform(:ios)
+
+platform :ios do
+  desc "Upload the IPA from tool/release.sh, then create the App Store version with its release notes and submit it for review"
+  lane :release do |options|
+    version = options.fetch(:version).to_s
+    build = options.fetch(:build).to_s
+    notes = File.read(options.fetch(:notes)).strip
+    submit = options.fetch(:submit, true).to_s != "false"
+
+    ipa = Dir[File.expand_path("../../build/ios/ipa/*.ipa", __dir__)].first
+    UI.user_error!("No IPA in build/ios/ipa - run tool/release.sh ios first") unless ipa
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: ENV.fetch("ASC_KEY_PATH")
+    )
+
+    # Uploads and waits until App Store Connect has processed the build, so
+    # it can be attached to the version below.
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: ipa,
+      skip_submission: true,
+      skip_waiting_for_build_processing: false
+    )
+
+    # Creates the version if needed, sets "What's New", attaches the build and
+    # submits it. Released automatically once approved, like previous versions.
+    upload_to_app_store(
+      api_key: api_key,
+      app_identifier: "dev.alpagaga.pointsverts",
+      app_version: version,
+      build_number: build,
+      skip_binary_upload: true,
+      skip_screenshots: true,
+      release_notes: { "fr-FR" => notes },
+      submit_for_review: submit,
+      automatic_release: true,
+      force: true,
+      run_precheck_before_submit: false,
+      submission_information: { add_id_info_uses_idfa: false }
+    )
+  end
+end

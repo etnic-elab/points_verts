@@ -1,0 +1,5 @@
+• Nouveau logo Marches Adeps et nouvel écran de démarrage.
+• Bouton itinéraire : toutes vos apps de cartes sont proposées (Waze compris) ; le lieu de rendez-vous s'ouvre avec son adresse.
+• Les parcours « jour de marche » apparaissent le jour même, avec la date affichée à l'avance.
+• Nouvelles icônes météo et infobulle lisible en mode sombre.
+• Possibilité de refuser l'envoi des rapports de diagnostic, et connexions mieux sécurisées.
