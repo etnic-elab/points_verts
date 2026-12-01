@@ -12,7 +12,7 @@ name: Release iOS
 # "Full" does both in one run.
 #
 # Repository secrets:
-#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   App Store Connect API key (App Manager)
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   App Store Connect API key, Admin role (cloud signing needs it)
 #   ASSETS_DEPLOY_KEY                       read-only deploy key of points_verts_assets
 #   IOS_DOTENV_B64                          base64 of .env
 #   IOS_GOOGLE_MAPS_PLIST_B64               base64 of ios/Runner/GoogleMaps.plist

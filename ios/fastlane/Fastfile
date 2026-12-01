@@ -1,5 +1,6 @@
 # Used by .github/workflows/release-ios.yml. Needs ASC_KEY_ID, ASC_ISSUER_ID
-# and ASC_KEY_PATH (an App Store Connect API key, App Manager role or above).
+# and ASC_KEY_PATH (an App Store Connect API key with the Admin role: Apple only lets
+# Admin keys use cloud-managed distribution certificates for signing).
 #
 #   bundle exec fastlane testflight_upload                  # upload build/ios/ipa/*.ipa
 #   bundle exec fastlane submit version:1.8.1 build:67 notes:/abs/path/fr-FR.txt
